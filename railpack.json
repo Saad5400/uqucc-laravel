@@ -71,7 +71,8 @@
       "supervisor",
       "iptables",
       "curl",
-      "wget"
+      "wget",
+      "ffmpeg"
     ],
     "variables": {
       "LOG_CHANNEL": "stack"
