@@ -1,5 +1,6 @@
 <?php
 
+use App\Ai\Authoring\PageAuthor;
 use App\Ai\Authoring\PageAuthoringAgent;
 use App\Jobs\Ai\AuthorPageFromDocumentJob;
 use App\Models\Ai\PageContentProposal;
@@ -65,7 +66,7 @@ function seedCandidatePage(string $title, string $body): Page
 
 function runAuthoringJob(CorpusDocument $document): CorpusDocument
 {
-    (new AuthorPageFromDocumentJob($document->id))->handle(app(App\Ai\Authoring\PageAuthor::class));
+    (new AuthorPageFromDocumentJob($document->id))->handle(app(PageAuthor::class));
 
     return $document->refresh();
 }
@@ -170,7 +171,7 @@ describe('authoring job — new content', function () {
             ->and($document->authored_page_id)->toBe($page->id);
 
         PageAuthoringAgent::assertPrompted(
-            fn (AgentPrompt $prompt): bool => $prompt->model === 'deepseek/deepseek-v4-pro-0813'
+            fn (AgentPrompt $prompt): bool => $prompt->model === 'deepseek/deepseek-v4.1-flash-1017'
                 && $prompt->contains('تعميم المكافآت')
         );
     });

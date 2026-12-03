@@ -3,6 +3,7 @@
 use App\Ai\Admin\Actions\AssistantActionTool;
 use App\Ai\Admin\Actions\Settings\GetSettingsAction;
 use App\Ai\Admin\AdminAssistant;
+use App\Ai\Admin\AdminOwner;
 use App\Ai\Admin\SettingsRegistry;
 use App\Jobs\Ai\GenerateAdminAssistantReply;
 use App\Models\Page;
@@ -101,7 +102,7 @@ function createAdminConversation(User $admin): string
 
     Conversation::query()->create([
         'id' => $conversationId,
-        'participant_type' => \App\Ai\Admin\AdminOwner::class,
+        'participant_type' => AdminOwner::class,
         'participant_id' => 'admin:'.$admin->getKey(),
         'title' => 'محادثة إدارية',
     ]);
@@ -110,14 +111,13 @@ function createAdminConversation(User $admin): string
         ConversationMessage::query()->create([
             'id' => (string) Str::uuid7(),
             'conversation_id' => $conversationId,
-            'participant_type' => \App\Ai\Admin\AdminOwner::class,
+            'participant_type' => AdminOwner::class,
             'participant_id' => 'admin:'.$admin->getKey(),
             'agent' => AdminAssistant::class,
             'role' => $role,
             'content' => $content,
             'attachments' => [],
-            'tool_calls' => [],
-            'tool_results' => [],
+            'steps' => [],
             'usage' => [],
             'meta' => [],
         ]);

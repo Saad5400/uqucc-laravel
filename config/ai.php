@@ -97,11 +97,12 @@ return [
     | rare, admin-triggered, review-gated calls where quality beats latency.
     |
     | `model` is EMPTY so the fleet's shared `authoring` lane applies (ai-kit
-    | docs/DECISIONS.md #28a). That lane is pinned to the model this app had
-    | already picked privately — `deepseek/deepseek-v4-pro-0813` — so nothing
-    | changes here; what changes is that s-grade's report-narrative drafter now
-    | resolves to the same model instead of a Gemini of its own. Set
-    | AI_AUTHORING_MODEL to override for this app only.
+    | docs/DECISIONS.md #28a, re-pinned by #31 on 2026-12-03 to
+    | `deepseek/deepseek-v4.1-flash-1017`). #31 was ruled on a benchmark of
+    | real prod cases including this app's own daily-quiz drafts: 3/3 correct,
+    | well-formed questions at ~$0.001 against ~$0.048 on the retired
+    | `deepseek-v4-pro-0813`. Set AI_AUTHORING_MODEL to override for this app
+    | only.
     |
     | `reasoning_effort` stays app-level at 'high': it is a per-SURFACE call
     | (this app's authoring is review-gated and unhurried), not a fleet one.
@@ -142,14 +143,14 @@ return [
     | Separate from chat by necessity, not preference: the fleet's chat model
     | is TEXT-ONLY on OpenRouter, so an image routed at it fails outright.
     | `model` is EMPTY so the kit's shared vision default applies (ai-kit
-    | docs/DECISIONS.md #28a — currently `google/gemini-3.1-flash-lite`, with
-    | `google/gemini-3.5-flash-lite` as its declared fallback). That supersedes
-    | #26b's `google/gemini-2.5-flash-lite`, which had been chosen on price
-    | alone and read a degraded Arabic scan at 83% character fidelity against
-    | the new pin's 98% — the accuracy this app's transcript and poster
-    | extraction actually depends on. It costs ~2.5x the retired rate per token,
-    | the one place the #28 release deliberately spends more. Set AI_VISION_MODEL
-    | to override for this app only.
+    | docs/DECISIONS.md #31 — currently `meta/muse-ember`, with
+    | `google/gemini-3.1-flash-lite` as its declared fallback). Muse Ember
+    | matched Arabic words at 0.94–0.99 against Gemini 3.1 Flash Lite's
+    | 0.89–0.99 on real scans, at ~25–35% less per image. This lane only ever
+    | sees images and PDFs (the chat attachment request accepts nothing else);
+    | audio would belong on the kit's `documents.audio_model`, never here, as
+    | Muse Ember is weak at Arabic speech. Set AI_VISION_MODEL to override for
+    | this app only.
     |
     */
 

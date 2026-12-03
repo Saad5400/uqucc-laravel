@@ -1,5 +1,6 @@
 <?php
 
+use App\Ai\ModelRegistry;
 use Laravel\Ai\AiManager;
 use Laravel\Ai\Exceptions\AiException;
 use Saad\AiKit\Catalog\Catalog;
@@ -35,9 +36,19 @@ it('inherits the chat and vision models from the kit instead of pinning its own'
     // slug to drift.
     expect(config('ai.chat.model'))->toBeNull()
         ->and(config('ai.vision.model'))->toBeNull()
-        ->and(config('ai-kit.chat.model'))->toBe('deepseek/deepseek-v4-flash-0731')
-        ->and(app(Catalog::class)->chatModel())->toBe('deepseek/deepseek-v4-flash-0731')
-        ->and(app(Catalog::class)->visionModel())->toBe('google/gemini-3.1-flash-lite');
+        ->and(config('ai-kit.chat.model'))->toBe('deepseek/deepseek-v4.1-flash-1017')
+        ->and(app(Catalog::class)->chatModel())->toBe('deepseek/deepseek-v4.1-flash-1017')
+        ->and(app(Catalog::class)->visionModel())->toBe('meta/muse-ember')
+        ->and(app(Catalog::class)->visionFallbackModel())->toBe('google/gemini-3.1-flash-lite');
+});
+
+it('inherits the authoring lane from the kit instead of pinning its own', function () {
+    // Authoring (page drafts, quiz drafts) follows the fleet's `authoring`
+    // lane (ai-kit DECISIONS.md #31): DeepSeek V4.1 Flash 1017, which drafted
+    // uqucc's own daily-quiz prompts 3/3 correct at a fraction of V4 Pro.
+    expect(config('ai.authoring.model'))->toBeNull()
+        ->and(app(Catalog::class)->authoringModel())->toBe('deepseek/deepseek-v4.1-flash-1017')
+        ->and(app(ModelRegistry::class)->authoring())->toBe('deepseek/deepseek-v4.1-flash-1017');
 });
 
 it('turns an empty or invalid OpenRouter body into a clean AiException, not a TypeError', function () {

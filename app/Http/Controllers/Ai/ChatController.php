@@ -201,7 +201,9 @@ class ChatController extends Controller
                     ? $attachmentContext->unwrap($categoryContext->unwrap((string) ConversationContent::reveal($message->getAttribute('content'))))
                     : $linkGuard->sanitize((string) ConversationContent::reveal($message->getAttribute('content'))),
                 'citations' => $message->getAttribute('role') === 'assistant'
-                    ? $citations->extractFromStored((array) $message->getAttribute('tool_results'))
+                    // `steps` is sealed at rest by the kit's encrypted store, and
+                    // the vendor model's array cast cannot read ciphertext.
+                    ? $citations->extractFromSteps(ConversationContent::revealJson($message->getRawOriginal('steps')))
                     : [],
                 'created_at' => $message->getAttribute('created_at')?->toIso8601String(),
             ])

@@ -9,7 +9,7 @@ use Laravel\Ai\Responses\Data\ToolResult;
  * Derives the citation list of an assistant turn from the content tools it
  * actually consulted: pages read in full via get_page, and the snippets
  * search_content returned. Works on live streamed tool results and on the
- * tool_results JSON the conversation store persisted, so the SSE `citations`
+ * tool results the conversation store persisted (inside `steps`), so the SSE `citations`
  * event and the history endpoint always agree.
  *
  * Parsing leans on the tools' own stable output markers (get_page's trailing
@@ -55,19 +55,23 @@ class CitationExtractor
     }
 
     /**
-     * As extract(), but from the tool_results arrays a stored conversation
-     * message carries.
+     * As extract(), but from the `steps` a stored assistant message carries
+     * (laravel/ai 1.x): one entry per model round trip, each tool result
+     * folded onto the call that produced it. A call still awaiting its
+     * result (a pause) carries no `result` key and is skipped.
      *
-     * @param  array<int, array<string, mixed>>  $storedToolResults
+     * @param  array<int, mixed>  $steps
      * @return list<array{title: string, slug: string, heading: string|null}>
      */
-    public function extractFromStored(array $storedToolResults): array
+    public function extractFromSteps(array $steps): array
     {
         $results = [];
 
-        foreach ($storedToolResults as $stored) {
-            if (is_array($stored) && isset($stored['id'], $stored['name'], $stored['arguments'])) {
-                $results[] = ToolResult::fromArray($stored);
+        foreach ($steps as $step) {
+            foreach (is_array($step) && is_array($step['tool_calls'] ?? null) ? $step['tool_calls'] : [] as $call) {
+                if (is_array($call) && isset($call['id'], $call['name']) && array_key_exists('result', $call)) {
+                    $results[] = ToolResult::fromArray($call);
+                }
             }
         }
 

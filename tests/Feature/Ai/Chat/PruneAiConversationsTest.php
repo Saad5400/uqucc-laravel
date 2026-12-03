@@ -1,6 +1,8 @@
 <?php
 
 use App\Ai\Agents\StudentAssistant;
+use App\Ai\Chat\SessionOwner;
+use App\Listeners\PruneChatAttachments;
 use App\Models\Ai\ChatAttachment;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -10,7 +12,7 @@ use Laravel\Ai\Models\ConversationMessage;
 /**
  * Pruning is ai-kit's `ai-kit:prune-conversations` command (scheduled with
  * the 7-day window pinned in config/ai-kit.php); the app's part is the
- * {@see \App\Listeners\PruneChatAttachments} listener cascading chat
+ * {@see PruneChatAttachments} listener cascading chat
  * attachments off the ConversationsPruning event.
  */
 
@@ -24,7 +26,7 @@ function conversationIdleFor(int $days): string
 
     Conversation::query()->create([
         'id' => $conversationId,
-        'participant_type' => \App\Ai\Chat\SessionOwner::class,
+        'participant_type' => SessionOwner::class,
         'participant_id' => Str::random(40),
         'title' => 'محادثة',
     ]);
@@ -37,8 +39,7 @@ function conversationIdleFor(int $days): string
         'role' => 'user',
         'content' => 'سؤال',
         'attachments' => [],
-        'tool_calls' => [],
-        'tool_results' => [],
+        'steps' => [],
         'usage' => [],
         'meta' => [],
     ]);
