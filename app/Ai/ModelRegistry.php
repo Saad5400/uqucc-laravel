@@ -74,8 +74,9 @@ class ModelRegistry
      *
      * It is a FLEET lane as of ai-kit DECISIONS.md #28a: s-grade drafts its
      * course-report narratives on the same kind of call, and was doing it on a
-     * model of its own. The kit's lane is pinned to the slug this app had
-     * already chosen, so this is a unification, not a change of model here.
+     * model of its own. Since #31 (2026-12-03) the lane is DeepSeek V4.1
+     * Flash 1017, chosen on a benchmark that included this app's daily-quiz
+     * drafts; uqucc pins nothing and follows it.
      */
     public function authoring(): string
     {

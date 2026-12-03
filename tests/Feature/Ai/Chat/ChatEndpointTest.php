@@ -2,10 +2,12 @@
 
 use App\Ai\Agents\StudentAssistant;
 use App\Ai\Chat\CitationExtractor;
+use App\Ai\Chat\SessionOwner;
 use App\Jobs\Ai\GenerateChatReply;
 use App\Models\Ai\ChatAttachment;
 use App\Models\Page;
 use App\Settings\AiSettings;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Laravel\Ai\Models\Conversation;
@@ -81,7 +83,7 @@ function createStoredConversation(string $sessionId): string
 
     Conversation::query()->create([
         'id' => $conversationId,
-        'participant_type' => \App\Ai\Chat\SessionOwner::class,
+        'participant_type' => SessionOwner::class,
         'participant_id' => $sessionId,
         'title' => 'محادثة سابقة',
     ]);
@@ -90,14 +92,13 @@ function createStoredConversation(string $sessionId): string
         ConversationMessage::query()->create([
             'id' => (string) Str::uuid7(),
             'conversation_id' => $conversationId,
-            'participant_type' => \App\Ai\Chat\SessionOwner::class,
+            'participant_type' => SessionOwner::class,
             'participant_id' => $sessionId,
             'agent' => StudentAssistant::class,
             'role' => $role,
             'content' => $content,
             'attachments' => [],
-            'tool_calls' => [],
-            'tool_results' => [],
+            'steps' => [],
             'usage' => [],
             'meta' => [],
         ]);
@@ -333,6 +334,40 @@ it('hides the original typed message behind attachment wrapping when rehydrating
         ->assertJsonPath('messages.0.content', 'كم معدلي؟');
 });
 
+it('rehydrates citations from the sealed steps the store persisted', function () {
+    $page = seedAssistantPage('مكافأة التفوق', 'ينال الطالب المتفوق مكافأة فصلية من الكلية');
+
+    StudentAssistant::fake([
+        new ToolCall('tc_1', 'search_content', ['query' => 'مكافأة']),
+        'ينال المتفوق مكافأة فصلية. (المصدر: '.$page->slug.')',
+    ]);
+
+    $sessionId = chatSessionId();
+
+    $content = withChatSession($sessionId)
+        ->post(route('ai.chat.send'), ['message' => 'كم المكافأة؟'])
+        ->assertOk()
+        ->streamedContent();
+
+    $conversationId = sseEventData($content, 'done')['conversation_id'];
+
+    // The store seals `steps` at rest, so the history must not lean on the
+    // vendor model's array cast (it yields null for ciphertext).
+    $raw = ConversationMessage::query()
+        ->where('conversation_id', $conversationId)
+        ->where('role', 'assistant')
+        ->value('steps');
+
+    expect(json_decode((string) $raw, true))->toBeNull();
+
+    withChatSession($sessionId)
+        ->getJson(route('ai.chat.show', $conversationId))
+        ->assertOk()
+        ->assertJsonPath('messages.1.role', 'assistant')
+        ->assertJsonPath('messages.1.citations.0.title', 'مكافأة التفوق')
+        ->assertJsonPath('messages.1.citations.0.slug', $page->slug);
+});
+
 it('answers 404 when another session requests the thread', function () {
     $conversationId = createStoredConversation(chatSessionId());
 
@@ -354,7 +389,7 @@ it('answers 503 on every endpoint while the assistant toggle is off', function (
         ->assertJsonStructure(['message']);
 })->with([
     'send' => ['post', '/ai/chat', fn (): array => ['message' => 'مرحبا']],
-    'attachments' => ['post', '/ai/chat/attachments', fn (): array => ['file' => Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')]],
+    'attachments' => ['post', '/ai/chat/attachments', fn (): array => ['file' => UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')]],
     'show' => ['get', '/ai/chat/0197fa00-0000-7000-8000-000000000000', fn (): array => []],
 ]);
 
