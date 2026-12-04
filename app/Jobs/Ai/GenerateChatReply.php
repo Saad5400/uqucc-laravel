@@ -4,12 +4,18 @@ namespace App\Jobs\Ai;
 
 use App\Ai\Agents\StudentAssistant;
 use App\Ai\Chat\AnswerLinkGuard;
+use App\Ai\Chat\AnswerOnlyConversationStore;
+use App\Ai\Chat\AttachmentContext;
+use App\Ai\Chat\CategoryContext;
 use App\Ai\Chat\CitationExtractor;
+use App\Ai\Chat\NarrationFilter;
 use App\Ai\Chat\SessionOwner;
 use App\Ai\Chat\StreamingAnswerLinkGuard;
+use App\Ai\Chat\TurnClock;
 use App\Models\Ai\ChatAttachment;
 use Generator;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
@@ -64,7 +70,12 @@ class GenerateChatReply implements ShouldQueue
     /** One attempt: a half-streamed reply must never silently replay. */
     public int $tries = 1;
 
+    /** Longest wait, in seconds, for this turn's attachments to finish extracting. */
+    public const ATTACHMENT_WAIT_SECONDS = 50;
+
     /**
+     * @param  string  $prompt  what the visitor typed; the evidence wrappers are applied
+     *                          here, once the turn's attachments have been read
      * @param  list<string>  $attachmentIds  the session's own attachments, bound to the
      *                                       conversation once the turn resolves one
      */
@@ -78,8 +89,15 @@ class GenerateChatReply implements ShouldQueue
         $this->onQueue((string) config('ai.chat.queue', 'default'));
     }
 
-    public function handle(TurnBuffer $buffer, KillSwitch $killSwitch, CitationExtractor $citations): void
-    {
+    public function handle(
+        TurnBuffer $buffer,
+        KillSwitch $killSwitch,
+        CitationExtractor $citations,
+        AttachmentContext $attachmentContext,
+        CategoryContext $categoryContext,
+        TurnClock $clock,
+        NarrationFilter $narration,
+    ): void {
         // The request already guarded this turn, but that was before it was
         // queued — possibly long before, and a kill switch engaged mid-incident
         // exists precisely to stop a queued backlog spending its way through.
@@ -104,12 +122,18 @@ class GenerateChatReply implements ShouldQueue
             : $agent->forUser($owner);
 
         try {
-            $response = $agent->stream($this->prompt);
+            $response = $agent->stream($this->modelPrompt($attachmentContext, $categoryContext, $clock));
 
             (new StreamEventMapper)
                 ->transformText(new StreamingAnswerLinkGuard(app(AnswerLinkGuard::class)))
                 ->onError(fn (): string => $this->genericErrorMessage())
                 ->beforeDone(function (StreamResult $result, callable $emit) use ($citations): void {
+                    if (! $result->failed && trim($result->text) === '') {
+                        Log::warning('Assistant turn ended without an answer', ['turn_id' => $this->turnId]);
+
+                        $emit('delta', ['text' => AnswerOnlyConversationStore::EMPTY_ANSWER]);
+                    }
+
                     $items = $citations->extract($result->toolResults);
 
                     if ($items !== []) {
@@ -131,11 +155,63 @@ class GenerateChatReply implements ShouldQueue
                 // owning session — was recorded when the controller opened the
                 // turn. The conversation id a fresh thread resolves rides the
                 // `done` payload instead, which IS assembled after the fold.
-                ->runIntoBuffer($this->untilCancelled($response, $buffer), $buffer, $this->turnId);
+                ->runIntoBuffer($narration->stream($this->untilCancelled($response, $buffer)), $buffer, $this->turnId);
         } catch (Throwable $exception) {
             report($exception);
 
             $buffer->fail($this->turnId, $this->genericErrorMessage());
+        }
+    }
+
+    /**
+     * What the model is actually sent: the visitor's message wrapped (inside
+     * out) with its attachments' extracted text, the category evidence, and
+     * the current date.
+     *
+     * Attachments are read HERE rather than in the request: extraction runs
+     * on its own queue, and a message sent while a screenshot was still being
+     * read used to reach the model as «ما زال هذا الملف قيد المعالجة», so the
+     * student was told to send it again. The turn now waits for the files.
+     */
+    private function modelPrompt(AttachmentContext $attachmentContext, CategoryContext $categoryContext, TurnClock $clock): string
+    {
+        $prompt = $attachmentContext->wrap($this->prompt, $this->settledAttachments());
+
+        return $clock->wrap($categoryContext->wrap($prompt, $this->prompt));
+    }
+
+    /**
+     * This turn's attachments once none is still pending or extracting — or
+     * as they stand when the wait runs out (AttachmentContext then tells the
+     * model honestly which file it could not read).
+     *
+     * @return EloquentCollection<int, ChatAttachment>
+     */
+    private function settledAttachments(): EloquentCollection
+    {
+        if ($this->attachmentIds === []) {
+            return new EloquentCollection;
+        }
+
+        $deadline = microtime(true) + self::ATTACHMENT_WAIT_SECONDS;
+
+        while (true) {
+            $attachments = ChatAttachment::query()
+                ->whereKey($this->attachmentIds)
+                ->where('session_id', $this->sessionId)
+                ->get();
+
+            $unsettled = $attachments->contains(fn (ChatAttachment $attachment): bool => in_array(
+                $attachment->status,
+                [ChatAttachment::STATUS_PENDING, ChatAttachment::STATUS_EXTRACTING],
+                true,
+            ));
+
+            if (! $unsettled || microtime(true) >= $deadline) {
+                return $attachments;
+            }
+
+            usleep(500_000);
         }
     }
 

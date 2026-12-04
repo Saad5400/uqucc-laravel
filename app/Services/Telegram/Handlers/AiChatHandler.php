@@ -4,11 +4,14 @@ namespace App\Services\Telegram\Handlers;
 
 use App\Ai\Agents\StudentAssistant;
 use App\Ai\Chat\AnswerLinkGuard;
+use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\AttachmentContext;
 use App\Ai\Chat\CategoryContext;
 use App\Ai\Chat\ChatAttachmentTextExtractor;
+use App\Ai\Chat\NarrationFilter;
 use App\Ai\Chat\SessionOwner;
 use App\Ai\Chat\TelegramTurnContext;
+use App\Ai\Chat\TurnClock;
 use App\Jobs\AnnounceDeletedAiRequest;
 use App\Jobs\ProcessTelegramMediaGroup;
 use App\Models\Ai\ChatAttachment;
@@ -20,11 +23,14 @@ use App\Support\LocalFile;
 use App\Support\TelegramHtml;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\File;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Ai\Models\Conversation;
+use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Events\Error as ErrorEvent;
 use Saad\AiKit\Conversations\ConversationOwnership;
 use Saad\AiKit\Safety\BudgetGuard;
@@ -74,6 +80,20 @@ class AiChatHandler extends BaseHandler
 
     /** Burst limit: messages per minute per chat. */
     protected const BURST_LIMIT = 5;
+
+    /**
+     * Asks ONE member may send in a group per day. The chat-wide daily quota
+     * alone let a single member spend a quarter of a group's turns on
+     * chit-chat; this keeps the bot available to everyone else.
+     */
+    protected const GROUP_MEMBER_DAILY_LIMIT = 25;
+
+    /**
+     * How long, in hours, a member's group thread stays resumable. A group
+     * question hours later is almost always a new topic, and replaying a stale
+     * thread is how yesterday's «اليوم» used to leak into today's answers.
+     */
+    protected const GROUP_THREAD_IDLE_HOURS = 6;
 
     /**
      * Most photos/documents extracted from a single album. Bounds extraction
@@ -248,7 +268,7 @@ class AiChatHandler extends BaseHandler
             'reply_to_message_id' => $message->getMessageId(),
         ]);
 
-        /** @var \Illuminate\Support\Collection<int, ChatAttachment> $attachments */
+        /** @var Collection<int, ChatAttachment> $attachments */
         $attachments = collect();
 
         try {
@@ -272,6 +292,7 @@ class AiChatHandler extends BaseHandler
 
             $prompt = $this->categoryContext->wrap($prompt, $question);
             $prompt = $this->turnContext->wrap($prompt, $message);
+            $prompt = app(TurnClock::class)->wrap($prompt);
 
             $this->runAssistantTurn($message, $chatSettings, $prompt, $placeholder->getMessageId());
         } finally {
@@ -350,8 +371,29 @@ class AiChatHandler extends BaseHandler
             return false;
         }
 
+        $memberKey = null;
+
+        if ($this->isGroupChat($message) && $message->getFrom() !== null) {
+            $memberKey = 'telegram-ai-member-daily:'.$chatId.':'.$message->getFrom()->getId();
+
+            if (RateLimiter::attempts($memberKey) >= self::GROUP_MEMBER_DAILY_LIMIT) {
+                $this->notifyLimitOnce(
+                    $message,
+                    'telegram-ai-member-daily-notice:'.$chatId.':'.$message->getFrom()->getId(),
+                    max(60, (int) now()->secondsUntilEndOfDay()),
+                    'وصلت حدك اليومي من أسئلة المساعد في هذه المجموعة — نكمل بكرة إن شاء الله. 🌙',
+                );
+
+                return false;
+            }
+        }
+
         RateLimiter::hit($burstKey, 60);
         RateLimiter::hit($dailyKey, max(60, (int) now()->secondsUntilEndOfDay()));
+
+        if ($memberKey !== null) {
+            RateLimiter::hit($memberKey, max(60, (int) now()->secondsUntilEndOfDay()));
+        }
 
         return true;
     }
@@ -379,10 +421,13 @@ class AiChatHandler extends BaseHandler
         // tokens, timings) automatically; the label is all it needs.
         Context::add(config('ai-kit.usage.feature_context_key'), self::FEATURE);
 
-        $owner = new SessionOwner('telegram:'.$chatId);
+        $isGroup = $this->isGroupChat($message);
+        $owner = $this->ownerFor($message, $chatId);
 
         $agent = StudentAssistant::make();
-        $conversationId = $this->continuableConversationId($chatSettings, $owner);
+        $conversationId = $isGroup
+            ? $this->recentMemberConversationId($chatSettings, $owner)
+            : $this->continuableConversationId($chatSettings, $owner);
         $agent = $conversationId !== null
             ? $agent->continue($conversationId, $owner)
             : $agent->forUser($owner);
@@ -410,9 +455,13 @@ class AiChatHandler extends BaseHandler
                 return;
             }
 
-            $chatSettings->update(['conversation_id' => $response->conversationId ?? $conversationId]);
+            // Groups resume per member (found by owner, not stored here); the
+            // column keeps meaning "the private chat's thread".
+            if (! $isGroup) {
+                $chatSettings->update(['conversation_id' => $response->conversationId ?? $conversationId]);
+            }
 
-            $this->sendReply($chatId, $placeholderMessageId, trim($this->linkGuard->sanitize((string) $response->text)));
+            $this->sendReply($chatId, $placeholderMessageId, $this->answerText($response));
 
             $this->watchForDeletedRequest($message, $placeholderMessageId);
         } catch (Throwable $exception) {
@@ -469,6 +518,55 @@ class AiChatHandler extends BaseHandler
         $filename = trim((string) ($document->fileName ?? ''));
 
         return $filename === '' ? 'ملف' : 'ملف: '.$filename;
+    }
+
+    /**
+     * The reply a student sees: what the model wrote after its last tool call
+     * (the narration before tool calls is dropped), link-guarded, never empty.
+     */
+    protected function answerText(StreamableAgentResponse $response): string
+    {
+        $text = $response->events->isNotEmpty()
+            ? app(NarrationFilter::class)->text($response->events)
+            : (string) $response->text;
+
+        $text = trim($this->linkGuard->sanitize($text));
+
+        return $text === '' ? AnswerOnlyConversationStore::EMPTY_ANSWER : $text;
+    }
+
+    protected function isGroupChat(Message $message): bool
+    {
+        return in_array(strtolower((string) $message->getChat()->getType()), ['group', 'supergroup'], true);
+    }
+
+    /**
+     * Who owns this turn's thread. A private chat is one thread; in a group
+     * every MEMBER gets their own, so one student's question, numbers or
+     * «اليوم» never becomes another student's context.
+     */
+    protected function ownerFor(Message $message, int $chatId): SessionOwner
+    {
+        if (! $this->isGroupChat($message) || $message->getFrom() === null) {
+            return new SessionOwner('telegram:'.$chatId);
+        }
+
+        return new SessionOwner('telegram:'.$chatId.':'.$message->getFrom()->getId());
+    }
+
+    /**
+     * The member's latest group thread, if it is recent and was started
+     * after the chat's last reset; otherwise a fresh thread begins.
+     */
+    protected function recentMemberConversationId(TelegramChatSetting $chatSettings, SessionOwner $owner): ?string
+    {
+        return Conversation::query()
+            ->where('participant_type', SessionOwner::class)
+            ->where('participant_id', $owner->id)
+            ->where('updated_at', '>=', now()->subHours(self::GROUP_THREAD_IDLE_HOURS))
+            ->when($chatSettings->history_reset_at !== null, fn ($query) => $query->where('created_at', '>=', $chatSettings->history_reset_at))
+            ->orderByDesc('updated_at')
+            ->value('id');
     }
 
     /**

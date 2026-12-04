@@ -18,9 +18,11 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
+use Laravel\Ai\Responses\Data\ToolCall;
 use Saad\AiKit\Conversations\ConversationOwnership;
 use Saad\AiKit\Safety\BudgetGuard;
 use Saad\AiKit\Safety\KillSwitch;
@@ -218,7 +220,7 @@ it('wraps the reply in an expandable blockquote and flattens inner quotes', func
 
 it('streams plain-text progress edits before the final formatted reply', function () {
     StudentAssistant::fake([
-        new \Laravel\Ai\Responses\Data\ToolCall('tc_1', 'search_content', ['query' => 'مكافأة الامتياز']),
+        new ToolCall('tc_1', 'search_content', ['query' => 'مكافأة الامتياز']),
         'مكافأة الامتياز ألف ريال.',
     ]);
 
@@ -812,4 +814,97 @@ it('runs one turn across every album photo via handleMediaGroup', function () {
 
     expect(UsageEvent::query()->where('feature', 'assistant_attachment')->count())->toBe(2)
         ->and(UsageEvent::query()->where('feature', 'telegram')->count())->toBe(1);
+});
+
+it('keeps a separate thread for each member of a group', function () {
+    StudentAssistant::fake(fn () => 'رد.');
+
+    activatedChat(-100777);
+
+    $api = new FakeTelegramApi;
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال سعد الأول']));
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال سعد الثاني']));
+    aiChatHandler($api)->handle(groupAiChatMessage([
+        'from' => ['id' => 777, 'first_name' => 'نورة'],
+        'text' => 'سيك سؤال نورة',
+    ]));
+
+    $owners = Conversation::query()->pluck('participant_id')->sort()->values()->all();
+
+    expect($owners)->toBe(['telegram:-100777:501', 'telegram:-100777:777'])
+        ->and(ConversationMessage::query()->where('participant_id', 'telegram:-100777:501')->count())->toBe(4);
+});
+
+it('starts every member fresh after the group conversation is reset', function () {
+    StudentAssistant::fake(fn () => 'رد.');
+
+    $chatSettings = activatedChat(-100777);
+
+    $api = new FakeTelegramApi;
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال قبل التصفير']));
+
+    $this->travel(1)->minutes();
+    $chatSettings->forgetConversation();
+    $this->travel(1)->minutes();
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال بعد التصفير']));
+
+    expect(Conversation::query()->count())->toBe(2);
+});
+
+it('does not resume a member thread that has gone idle', function () {
+    StudentAssistant::fake(fn () => 'رد.');
+
+    activatedChat(-100777);
+
+    $api = new FakeTelegramApi;
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال الصباح']));
+
+    $this->travel(7)->hours();
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال المساء']));
+
+    expect(Conversation::query()->count())->toBe(2);
+});
+
+it('stamps every telegram turn with the current date', function () {
+    StudentAssistant::fake(['رد.']);
+
+    activatedChat();
+
+    aiChatHandler(new FakeTelegramApi)->handle(aiChatMessage(['text' => 'سيك كم باقي على الإجازة؟']));
+
+    StudentAssistant::assertPrompted(fn ($prompt) => str_starts_with($prompt->prompt, '[الوقت الحالي')
+        && str_contains($prompt->prompt, now()->toDateString()));
+});
+
+it('caps how many asks one member can send in a group per day', function () {
+    Bus::fake();
+
+    StudentAssistant::fake(fn () => 'رد.');
+
+    activatedChat(-100777);
+
+    // Member 501 has already used today's 25 asks in this group.
+    foreach (range(1, 25) as $ignored) {
+        RateLimiter::hit('telegram-ai-member-daily:-100777:501', 3600);
+    }
+
+    $api = new FakeTelegramApi;
+
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال زائد']));
+    aiChatHandler($api)->handle(groupAiChatMessage(['text' => 'سيك سؤال زائد ثانٍ']));
+
+    expect(UsageEvent::query()->where('feature', 'telegram')->count())->toBe(0)
+        ->and(array_filter($api->allTexts(), fn (string $text) => str_contains($text, 'حدك اليومي')))->toHaveCount(1);
+
+    aiChatHandler($api)->handle(groupAiChatMessage([
+        'from' => ['id' => 777, 'first_name' => 'نورة'],
+        'text' => 'سيك سؤال من عضو آخر',
+    ]));
+
+    expect(UsageEvent::query()->where('feature', 'telegram')->count())->toBe(1);
 });

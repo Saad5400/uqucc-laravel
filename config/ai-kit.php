@@ -156,7 +156,7 @@ return [
     'conversations' => [
         'encrypt' => true,
         'persist_tool_traces' => true,
-        'trace_retention_days' => 14,
+        'trace_retention_days' => 90,
         // uqucc override (ai-kit docs/DECISIONS.md #9): anonymous student
         // threads keep a ~90-day idle window instead of the kit's forever.
         'retention_days' => 90,

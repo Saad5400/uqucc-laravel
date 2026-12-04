@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\TelegramChatSettingFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * Per-chat settings for the Telegram bot's AI assistant. One row per Telegram
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $type
  * @property string|null $enabled_by
  * @property string|null $conversation_id
+ * @property Carbon|null $history_reset_at
  */
 class TelegramChatSetting extends Model
 {
@@ -32,6 +34,7 @@ class TelegramChatSetting extends Model
         'type',
         'enabled_by',
         'conversation_id',
+        'history_reset_at',
     ];
 
     /**
@@ -42,7 +45,21 @@ class TelegramChatSetting extends Model
         return [
             'chat_id' => 'integer',
             'ai_enabled' => 'boolean',
+            'history_reset_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Make the assistant start fresh in this chat: the private-chat thread is
+     * dropped, and every per-sender group thread started before now is no
+     * longer resumed.
+     */
+    public function forgetConversation(): void
+    {
+        $this->update([
+            'conversation_id' => null,
+            'history_reset_at' => now(),
+        ]);
     }
 
     /**

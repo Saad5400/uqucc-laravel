@@ -105,7 +105,7 @@ class AiToggleHandler extends BaseHandler
             return;
         }
 
-        $settings->update(['conversation_id' => null]);
+        $settings->forgetConversation();
 
         $this->reply($message, 'بدأنا محادثة جديدة — نسيت ما سبق. 🌱');
     }

@@ -57,7 +57,7 @@ class TelegramChatSettingController extends Controller
      */
     public function resetConversation(TelegramChatSetting $chat): RedirectResponse
     {
-        $chat->update(['conversation_id' => null]);
+        $chat->forgetConversation();
 
         return back()->with('success', 'تمت إعادة تعيين المحادثة.');
     }

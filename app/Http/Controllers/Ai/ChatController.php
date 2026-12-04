@@ -7,6 +7,7 @@ use App\Ai\Chat\AttachmentContext;
 use App\Ai\Chat\CategoryContext;
 use App\Ai\Chat\CitationExtractor;
 use App\Ai\Chat\SessionOwner;
+use App\Ai\Chat\TurnClock;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\ChatMessageRequest;
 use App\Jobs\Ai\GenerateChatReply;
@@ -83,8 +84,6 @@ class ChatController extends Controller
         TurnGuard $guard,
         ConversationOwnership $ownership,
         TurnBuffer $buffer,
-        AttachmentContext $attachmentContext,
-        CategoryContext $categoryContext,
     ): JsonResponse|StreamedResponse {
         try {
             $guard->check(self::FEATURE);
@@ -105,8 +104,6 @@ class ChatController extends Controller
 
         $question = (string) $request->validated('message');
 
-        $prompt = $categoryContext->wrap($attachmentContext->wrap($question, $attachments), $question);
-
         $turnId = (string) Str::uuid7();
 
         // `session_id` is what {@see stream()} and {@see cancel()} read back to
@@ -126,7 +123,7 @@ class ChatController extends Controller
         GenerateChatReply::dispatch(
             turnId: $turnId,
             sessionId: $sessionId,
-            prompt: $prompt,
+            prompt: $question,
             conversationId: $conversationId,
             attachmentIds: array_map('strval', $attachments->modelKeys()),
         );
@@ -175,6 +172,7 @@ class ChatController extends Controller
         CitationExtractor $citations,
         AttachmentContext $attachmentContext,
         CategoryContext $categoryContext,
+        TurnClock $clock,
         AnswerLinkGuard $linkGuard,
         string $conversation,
     ): JsonResponse {
@@ -195,10 +193,10 @@ class ChatController extends Controller
             ->get()
             ->map(fn (ConversationMessage $message): array => [
                 'role' => (string) $message->getAttribute('role'),
-                // Wrappers unwind outside-in: the category block wraps the
-                // attachment block wraps what the visitor actually typed.
+                // Wrappers unwind outside-in: the date stamp wraps the category
+                // block wraps the attachment block wraps what the visitor typed.
                 'content' => $message->getAttribute('role') === 'user'
-                    ? $attachmentContext->unwrap($categoryContext->unwrap((string) ConversationContent::reveal($message->getAttribute('content'))))
+                    ? $attachmentContext->unwrap($categoryContext->unwrap($clock->unwrap((string) ConversationContent::reveal($message->getAttribute('content')))))
                     : $linkGuard->sanitize((string) ConversationContent::reveal($message->getAttribute('content'))),
                 'citations' => $message->getAttribute('role') === 'assistant'
                     // `steps` is sealed at rest by the kit's encrypted store, and

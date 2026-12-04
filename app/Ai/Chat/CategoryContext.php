@@ -68,7 +68,7 @@ class CategoryContext
 
         $blocks = array_filter([
             $category->intro(),
-            $this->documentIndex(),
+            $category->wantsDocumentIndex() ? $this->documentIndex() : '',
             $this->snippets($question),
             $category->directives(),
         ], static fn (string $block): bool => $block !== '');

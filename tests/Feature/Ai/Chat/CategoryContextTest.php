@@ -168,3 +168,38 @@ it('still injects the index when retrieval finds nothing', function () {
     expect(categoryContext()->wrap('وش أفضل تخصص؟', 'وش أفضل تخصص؟'))
         ->toContain('فهرس المستندات المتاحة للقراءة');
 });
+
+it('routes tutor, absence and gpa questions to their own categories', function (string $question, QuestionCategory $expected) {
+    expect(classifier()->classify($question))->toBe($expected);
+})->with([
+    'tutor slang' => ['خصوصي أحياء', QuestionCategory::Tutors],
+    'tutors plural' => ['الخصوصين وين القاهم', QuestionCategory::Tutors],
+    'absence' => ['غبت محاضرتين كم باقي لي', QuestionCategory::Absence],
+    'deprivation' => ['ما شروط الحرمان', QuestionCategory::Absence],
+    'gpa' => ['كيف أحسب معدلي التراكمي؟', QuestionCategory::Gpa],
+]);
+
+it('does not mistake a course or a laptop question for a majors question', function (string $question) {
+    expect(classifier()->classify($question))->not->toBe(QuestionCategory::Majors);
+})->with([
+    'course named after a major' => ['ابي مصادر لمادة مقدمة في الذكاء الاصطناعي'],
+    'laptop for my major' => ['وش أفضل لابتوب يناسب تخصصي'],
+]);
+
+it('gives only majors turns the full document index', function () {
+    readableDocument('تعريف عن تخصص علم البيانات');
+
+    $absence = categoryContext()->wrap('غبت ساعتين', 'غبت ساعتين');
+    $majors = categoryContext()->wrap('وش أفضل تخصص؟', 'وش أفضل تخصص؟');
+
+    expect($absence)->toContain('portal_percentage')
+        ->not->toContain('فهرس المستندات المتاحة')
+        ->and($majors)->toContain('فهرس المستندات المتاحة');
+});
+
+it('points tutor questions at the tutors page instead of names', function () {
+    $wrapped = categoryContext()->wrap('ابي خصوصي فيزياء', 'ابي خصوصي فيزياء');
+
+    expect($wrapped)->toContain('https://uqucc.sb.sa/adwat/alkhosousieen')
+        ->toContain('لا تذكر أسماء مدرسين');
+});
