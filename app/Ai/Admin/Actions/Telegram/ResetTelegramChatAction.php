@@ -5,14 +5,16 @@ namespace App\Ai\Admin\Actions\Telegram;
 use App\Ai\Admin\Actions\ActionResult;
 use App\Ai\Admin\Actions\AdminAction;
 use App\Ai\Admin\Actions\AdminActionException;
+use App\Http\Controllers\Manage\TelegramChatSettingController;
 use App\Models\TelegramChatSetting;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
 use Saad\AiKit\Approvals\Classified\Field;
 
 /**
  * Forget the assistant's current conversation for a Telegram chat so it starts
- * fresh, mirroring {@see \App\Http\Controllers\Manage\TelegramChatSettingController::resetConversation()}.
+ * fresh, mirroring {@see TelegramChatSettingController::resetConversation()}.
  * Identify the chat by its Telegram chat_id (from list_telegram_chats).
  */
 class ResetTelegramChatAction extends AdminAction
@@ -40,7 +42,7 @@ class ResetTelegramChatAction extends AdminAction
     }
 
     /**
-     * @return array<string, \Illuminate\JsonSchema\Types\Type>
+     * @return array<string, Type>
      */
     public function schema(JsonSchema $schema): array
     {
@@ -106,7 +108,7 @@ class ResetTelegramChatAction extends AdminAction
             throw new AdminActionException('المحادثة المستهدفة لم تعد موجودة.');
         }
 
-        $chat->update(['conversation_id' => null]);
+        $chat->forgetConversation();
 
         $label = filled($chat->title) ? '«'.$chat->title.'»' : 'رقم '.$chat->chat_id;
 

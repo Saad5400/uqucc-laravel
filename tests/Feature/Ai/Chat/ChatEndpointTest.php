@@ -1,7 +1,7 @@
 <?php
 
 use App\Ai\Agents\StudentAssistant;
-use App\Ai\Chat\CitationExtractor;
+use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\SessionOwner;
 use App\Jobs\Ai\GenerateChatReply;
 use App\Models\Ai\ChatAttachment;
@@ -557,7 +557,10 @@ it('leaves a turn that is not about majors free of injected evidence', function 
         ->post(route('ai.chat.send'), ['message' => 'كم مكافأة الامتياز؟'])
         ->streamedContent();
 
-    StudentAssistant::assertPrompted(fn ($prompt) => $prompt->prompt === 'كم مكافأة الامتياز؟');
+    // Only the date stamp wraps it — no category evidence block.
+    StudentAssistant::assertPrompted(fn ($prompt) => str_starts_with($prompt->prompt, '[الوقت الحالي')
+        && ! str_contains($prompt->prompt, '[مصادر جاهزة من الدليل')
+        && str_ends_with($prompt->prompt, "رسالة المستخدم:\nكم مكافأة الامتياز؟"));
 });
 
 it('returns the visitor their own message, not the evidence wrapped around it', function () {
@@ -733,8 +736,7 @@ it('fails a queued turn without calling the model when the kill switch engaged a
     // would actually be spent, so that is where the switch has to bite.
     app(KillSwitch::class)->engage();
 
-    (new GenerateChatReply(turnId: $turnId, sessionId: 'session-under-test', prompt: 'مرحبا'))
-        ->handle($buffer, app(KillSwitch::class), app(CitationExtractor::class));
+    app()->call([new GenerateChatReply(turnId: $turnId, sessionId: 'session-under-test', prompt: 'مرحبا'), 'handle']);
 
     $record = $buffer->get($turnId);
 
@@ -801,4 +803,34 @@ it('dispatches student assistant turns onto the dedicated ai-chat queue', functi
         ->assertOk();
 
     Queue::assertPushedOn('ai-chat', GenerateChatReply::class);
+});
+
+it('answers with a retry hint instead of an empty bubble when the model produced no text', function () {
+    StudentAssistant::fake(['']);
+
+    $content = withChatSession(chatSessionId())
+        ->post(route('ai.chat.send'), ['message' => 'كم ساعة غياب باقي لي؟'])
+        ->streamedContent();
+
+    expect(sseDeltaText($content))->toBe(AnswerOnlyConversationStore::EMPTY_ANSWER)
+        ->and(sseEventData($content, 'done'))->not->toBeNull();
+});
+
+it('shows the visitor their own message, not the date stamp, when a thread is reopened', function () {
+    StudentAssistant::fake(['رد.']);
+
+    $sessionId = chatSessionId();
+
+    $conversationId = sseEventData(
+        withChatSession($sessionId)
+            ->post(route('ai.chat.send'), ['message' => 'كم باقي على الإجازة؟'])
+            ->streamedContent(),
+        'done',
+    )['conversation_id'];
+
+    $messages = withChatSession($sessionId)
+        ->getJson(route('ai.chat.show', $conversationId))
+        ->json('messages');
+
+    expect($messages[0]['content'])->toBe('كم باقي على الإجازة؟');
 });

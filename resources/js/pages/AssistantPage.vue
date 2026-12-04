@@ -153,11 +153,14 @@ const draftInput = useTemplateRef<InstanceType<typeof Textarea>>('draftInput');
 /** Touch/coarse-pointer detection drives Enter behavior, autofocus, and the keyboard hint. */
 const isCoarsePointer = ref(false);
 
+/** The example that only makes sense with a file — picking it opens the file picker too. */
+const ATTACHMENT_EXAMPLE_PROMPT = 'احسب معدلي من صورة سجلي الأكاديمي المرفقة';
+
 const examplePrompts = [
     'كيف أحسب معدلي التراكمي؟',
     'ما شروط الحرمان من دخول الاختبار النهائي؟',
     'ما مسارات التخصص المتاحة في الكلية؟',
-    'احسب معدلي من صورة سجلي الأكاديمي المرفقة',
+    ATTACHMENT_EXAMPLE_PROMPT,
 ];
 
 let nextLocalId = 1;
@@ -633,6 +636,10 @@ const focusComposer = (): void => {
 const useExamplePrompt = (prompt: string): void => {
     draft.value = prompt;
     focusComposer();
+
+    if (prompt === ATTACHMENT_EXAMPLE_PROMPT && attachments.value.length === 0) {
+        openFilePicker();
+    }
 };
 
 const openFilePicker = (): void => {

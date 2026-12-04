@@ -131,3 +131,78 @@ it('returns a disabled message from every calculator when the master ai kill swi
         ->and($deprivation)->toContain('معطلة')
         ->and($transfer)->toContain('معطلة');
 });
+
+it('derives the real base from the portal percentage instead of assuming 17 weeks', function () {
+    // The portal showed 11% after 4 theory hours: the base is ~36 hours, not 68.
+    $reply = (string) app(CalculateDeprivationTool::class)->handle(new Request([
+        'portal_percentage' => 11,
+        'portal_absence_hours' => 4,
+    ]));
+
+    expect($reply)->toContain('من نسبة البوابة')
+        ->toContain('≈ 36')
+        ->toContain('(unexcused hours left): 1')
+        ->toContain('غير محروم');
+});
+
+it('treats exactly 15 percent as not yet deprived', function () {
+    $reply = (string) app(CalculateDeprivationTool::class)->handle(new Request([
+        'portal_percentage' => 15,
+        'portal_absence_hours' => 3,
+    ]));
+
+    expect($reply)->toContain('غير محروم')
+        ->toContain('(unexcused hours left): 0');
+});
+
+it('labels the weekly calculation as an estimate and honours a stated week count', function () {
+    $reply = (string) app(CalculateDeprivationTool::class)->handle(new Request([
+        'lectures_per_week' => 2,
+        'weeks' => 15,
+        'unexcused_hours' => 2,
+    ]));
+
+    expect($reply)->toContain('تقدير')
+        ->toContain('(total term hours): 30')
+        ->toContain('لا تقل «اطمئن تماماً»');
+});
+
+it('rejects a portal percentage without the hours behind it', function () {
+    $reply = (string) app(CalculateDeprivationTool::class)->handle(new Request(['portal_percentage' => 5]));
+
+    expect($reply)->toContain('portal_absence_hours');
+});
+
+it('folds a semester into a previous cumulative gpa', function () {
+    $reply = (string) app(CalculateGpaTool::class)->handle(new Request([
+        'previous_gpa' => 3.5,
+        'previous_credits' => 30,
+        'courses' => [['credits' => '15', 'grade' => 'A+']],
+    ]));
+
+    expect($reply)->toContain('المعدل التراكمي الجديد (new cumulative GPA): 3.67')
+        ->toContain('على 45.00 ساعة');
+});
+
+it('answers what semester gpa a target needs', function () {
+    $reply = (string) app(CalculateGpaTool::class)->handle(new Request([
+        'previous_gpa' => 3.5,
+        'previous_credits' => 60,
+        'target_gpa' => 3.6,
+        'planned_credits' => 15,
+    ]));
+
+    expect($reply)->toContain('(required GPA over the planned hours): 4.00');
+});
+
+it('says when a target cannot be reached in the planned hours', function () {
+    $reply = (string) app(CalculateGpaTool::class)->handle(new Request([
+        'previous_gpa' => 3.0,
+        'previous_credits' => 90,
+        'target_gpa' => 3.75,
+        'planned_credits' => 15,
+    ]));
+
+    expect($reply)->toContain('NOT reachable')
+        ->toContain('3.14');
+});

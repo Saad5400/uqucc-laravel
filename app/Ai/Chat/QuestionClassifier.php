@@ -34,14 +34,26 @@ class QuestionClassifier
         }
 
         foreach (QuestionCategory::cases() as $category) {
-            foreach ($category->keywords() as $keyword) {
-                if ($this->matches($normalized, $this->normalizer->normalize($keyword))) {
-                    return $category;
-                }
+            if ($this->matchesAny($normalized, $category->keywords()) && ! $this->matchesAny($normalized, $category->excludes())) {
+                return $category;
             }
         }
 
         return null;
+    }
+
+    /**
+     * @param  list<string>  $keywords
+     */
+    private function matchesAny(string $normalized, array $keywords): bool
+    {
+        foreach ($keywords as $keyword) {
+            if ($this->matches($normalized, $this->normalizer->normalize($keyword))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

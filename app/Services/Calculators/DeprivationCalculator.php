@@ -35,8 +35,18 @@ class DeprivationCalculator
      */
     public function calculate(int $lecturesPerWeek, int $unexcusedCount, int $excusedCount): DeprivationResult
     {
-        $totalHours = self::WEEKS * $lecturesPerWeek;
+        return $this->forTotalHours(self::WEEKS * $lecturesPerWeek, $unexcusedCount, $excusedCount);
+    }
 
+    /**
+     * The same rules over a known number of term hours — for when the base
+     * is not "weekly hours × 17": a different week count, or the base the
+     * university portal implies (absence hours ÷ the percentage it shows).
+     *
+     * @param  int  $totalHours  إجمالي ساعات المقرر (أو الشعبة) في الفصل
+     */
+    public function forTotalHours(int $totalHours, int $unexcusedCount, int $excusedCount): DeprivationResult
+    {
         $lectureWeight = $totalHours > 0 ? round(100 / $totalHours, 2) : 0.0;
 
         $total = $unexcusedCount + $excusedCount;
