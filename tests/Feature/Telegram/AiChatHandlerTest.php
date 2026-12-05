@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\Responses\Data\ToolCall;
+use Saad\AiKit\Conversations\ConversationContent;
 use Saad\AiKit\Conversations\ConversationOwnership;
 use Saad\AiKit\Safety\BudgetGuard;
 use Saad\AiKit\Safety\KillSwitch;
@@ -907,4 +908,20 @@ it('caps how many asks one member can send in a group per day', function () {
     ]));
 
     expect(UsageEvent::query()->where('feature', 'telegram')->count())->toBe(1);
+});
+
+it('sends and stores a retry hint when the model produced no text', function () {
+    StudentAssistant::fake(['']);
+
+    activatedChat();
+
+    $api = new FakeTelegramApi;
+
+    aiChatHandler($api)->handle(aiChatMessage());
+
+    expect(implode(' ', $api->allTexts()))->toContain(StudentAssistant::EMPTY_ANSWER);
+
+    $stored = ConversationMessage::query()->where('role', 'assistant')->sole();
+
+    expect(ConversationContent::reveal($stored->getRawOriginal('content')))->toBe(StudentAssistant::EMPTY_ANSWER);
 });

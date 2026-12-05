@@ -1,7 +1,6 @@
 <?php
 
 use App\Ai\Agents\StudentAssistant;
-use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\SessionOwner;
 use App\Jobs\Ai\GenerateChatReply;
 use App\Models\Ai\ChatAttachment;
@@ -805,15 +804,25 @@ it('dispatches student assistant turns onto the dedicated ai-chat queue', functi
     Queue::assertPushedOn('ai-chat', GenerateChatReply::class);
 });
 
-it('answers with a retry hint instead of an empty bubble when the model produced no text', function () {
+it('answers and stores a retry hint instead of an empty bubble when the model produced no text', function () {
     StudentAssistant::fake(['']);
 
-    $content = withChatSession(chatSessionId())
+    $sessionId = chatSessionId();
+
+    $content = withChatSession($sessionId)
         ->post(route('ai.chat.send'), ['message' => 'كم ساعة غياب باقي لي؟'])
         ->streamedContent();
 
-    expect(sseDeltaText($content))->toBe(AnswerOnlyConversationStore::EMPTY_ANSWER)
-        ->and(sseEventData($content, 'done'))->not->toBeNull();
+    $done = sseEventData($content, 'done');
+
+    expect(sseEventData($content, 'replace'))->toBe(['text' => StudentAssistant::EMPTY_ANSWER])
+        ->and($done['reply'] ?? null)->toBe(StudentAssistant::EMPTY_ANSWER);
+
+    $messages = withChatSession($sessionId)
+        ->getJson(route('ai.chat.show', $done['conversation_id']))
+        ->json('messages');
+
+    expect($messages[1]['content'])->toBe(StudentAssistant::EMPTY_ANSWER);
 });
 
 it('shows the visitor their own message, not the date stamp, when a thread is reopened', function () {

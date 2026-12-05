@@ -519,13 +519,13 @@ describe('approval pause via tools', function () {
 
     it('carries the model\'s suggested answers on a question card', function () {
         AdminAssistant::fake([
-            new ToolCall('tc_1', 'AskUser', [
+            new ToolCall('tc_1', 'ask_user', [
                 'question' => 'أي قسم تقصد؟',
                 'options' => ['اللوائح', 'التخصصات', 'الخطط الدراسية'],
             ]),
         ]);
 
-        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'AskUser', []));
+        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'ask_user', []));
 
         $card = adminSseEventData($content, 'question');
 
@@ -534,10 +534,10 @@ describe('approval pause via tools', function () {
 
     it('omits options entirely from an open question', function () {
         AdminAssistant::fake([
-            new ToolCall('tc_1', 'AskUser', ['question' => 'ما العنوان الذي تريده؟']),
+            new ToolCall('tc_1', 'ask_user', ['question' => 'ما العنوان الذي تريده؟']),
         ]);
 
-        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'AskUser', []));
+        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'ask_user', []));
 
         expect(adminSseEventData($content, 'question'))->not->toHaveKey('options');
     });
@@ -560,12 +560,12 @@ describe('approval pause via tools', function () {
         expect(PrivateTutor::query()->whereKey($tutor->id)->exists())->toBeTrue();
     });
 
-    it('pauses an AskUser call as a question card', function () {
+    it('pauses an ask_user call as a question card', function () {
         AdminAssistant::fake([
-            new ToolCall('tc_1', 'AskUser', ['question' => 'أي قسم تقصد؟']),
+            new ToolCall('tc_1', 'ask_user', ['question' => 'أي قسم تقصد؟']),
         ]);
 
-        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'AskUser', []));
+        [, $content] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'ask_user', []));
 
         $card = adminSseEventData($content, 'question');
 
@@ -740,13 +740,13 @@ describe('deciding paused turns', function () {
             ->and((new StoredApprovals)->pending($conversationId))->toBeEmpty();
     });
 
-    it('resumes an AskUser pause with the answer as an edit decision', function () {
+    it('resumes an ask_user pause with the answer as an edit decision', function () {
         fakeOpenRouter([
-            OpenRouterSse::toolCallBody('tc_1', 'AskUser', ['question' => 'أي قسم تقصد؟']),
+            OpenRouterSse::toolCallBody('tc_1', 'ask_user', ['question' => 'أي قسم تقصد؟']),
             OpenRouterSse::textBody('شكراً — سأعمل على قسم اللوائح.'),
         ]);
 
-        [$conversationId] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'AskUser', []));
+        [$conversationId] = pauseTurnOn($this->admin, new ToolCall('tc_1', 'ask_user', []));
 
         $content = $this->actingAs($this->admin)
             ->post(route('manage.assistant.decide', $conversationId), ['decisions' => ['tc_1' => [

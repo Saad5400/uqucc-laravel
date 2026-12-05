@@ -5,7 +5,9 @@ namespace App\Ai\Admin;
 use App\Ai\Admin\Actions\AdminAction;
 use App\Ai\Admin\Actions\AdminActionRegistry;
 use App\Ai\Admin\Actions\AssistantActionTool;
+use App\Ai\Admin\Actions\System\SiteOverviewAction;
 use App\Ai\Agents\NamedTool;
+use App\Ai\Agents\StudentAssistant;
 use App\Ai\ModelRegistry;
 use App\Ai\Tools\GetPageTool;
 use App\Ai\Tools\SearchContentTool;
@@ -24,7 +26,7 @@ use Stringable;
 
 /**
  * The site operator's copilot inside /manage — the confirm-gated counterpart
- * of {@see \App\Ai\Agents\StudentAssistant}. It can INSPECT pages and
+ * of {@see StudentAssistant}. It can INSPECT pages and
  * settings freely (read tools run immediately) but every WRITE pauses the
  * turn on ai-kit's classified approval seam: the admin decides the card
  * (approve / reject / edit) and the decision resumes the same turn, so the
@@ -38,7 +40,7 @@ use Stringable;
  *     $response = $agent->stream($prompt);
  *
  * Model/provider wiring is identical to the public assistant:
- * {@see \App\Ai\ModelRegistry::chat()} on the configured default
+ * {@see ModelRegistry::chat()} on the configured default
  * provider.
  */
 #[MaxSteps(12)]
@@ -117,7 +119,7 @@ class AdminAssistant implements Agent, Conversational, HasProviderOptions, HasTo
     {
         return $this->baseInstructions()."\n\n"
             ."معطيات حيّة (محدّثة الآن — اعتمد عليها ولا تخمّن التاريخ أو الأعداد):\n"
-            .\App\Ai\Admin\Actions\System\SiteOverviewAction::snapshot();
+            .SiteOverviewAction::snapshot();
     }
 
     private function baseInstructions(): string
@@ -136,7 +138,7 @@ class AdminAssistant implements Agent, Conversational, HasProviderOptions, HasTo
         - لا تدّعِ أبداً أن تغييراً قد تم قبل أن يصلك ناتج تنفيذه. إن رُفض الاستدعاء فتقبّل الرفض ولا تعِد المحاولة بنفس المعطيات.
         - قبل استدعاء أداة كتابة لخّص للمشرف ما الذي سيتغير بالضبط، وما القيمة القديمة والجديدة إن وجدت.
         - عدّة تغييرات = عدّة استدعاءات منفصلة، ليتمكن المشرف من تأكيد بعضها ورفض بعضها.
-        - إن احتجت معلومة لا يملكها غيرُ المشرف لإتمام الطلب فاستخدم أداة AskUser بسؤال واحد محدد وانتظر إجابته.
+        - إن احتجت معلومة لا يملكها غيرُ المشرف لإتمام الطلب فاستخدم أداة ask_user بسؤال واحد محدد وانتظر إجابته.
         - وإن كانت الإجابات المفيدة لذلك السؤال محصورة في خيارات معدودة (قسم من أقسام معروفة، نعم/لا، أحد ترتيبين) فأرسلها في options كإجابتين إلى أربع ليختار المشرف بنقرة واحدة؛ ودع options فارغة في الأسئلة المفتوحة، ولا تختلق خيارات لملء الحقل — يستطيع المشرف الكتابة دائماً.
 
         القواعد:

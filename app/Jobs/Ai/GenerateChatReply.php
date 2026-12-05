@@ -4,7 +4,6 @@ namespace App\Jobs\Ai;
 
 use App\Ai\Agents\StudentAssistant;
 use App\Ai\Chat\AnswerLinkGuard;
-use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\AttachmentContext;
 use App\Ai\Chat\CategoryContext;
 use App\Ai\Chat\CitationExtractor;
@@ -20,7 +19,9 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Models\ConversationMessage;
+use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Events\StreamEvent;
+use Saad\AiKit\Conversations\ReplyText;
 use Saad\AiKit\Safety\KillSwitch;
 use Saad\AiKit\Streaming\StreamEventMapper;
 use Saad\AiKit\Streaming\StreamResult;
@@ -127,13 +128,8 @@ class GenerateChatReply implements ShouldQueue
             (new StreamEventMapper)
                 ->transformText(new StreamingAnswerLinkGuard(app(AnswerLinkGuard::class)))
                 ->onError(fn (): string => $this->genericErrorMessage())
+                ->rewriteReply(fn (string $reply): ?string => trim($reply) === '' ? $this->answerOfSilentTurn($response) : null)
                 ->beforeDone(function (StreamResult $result, callable $emit) use ($citations): void {
-                    if (! $result->failed && trim($result->text) === '') {
-                        Log::warning('Assistant turn ended without an answer', ['turn_id' => $this->turnId]);
-
-                        $emit('delta', ['text' => AnswerOnlyConversationStore::EMPTY_ANSWER]);
-                    }
-
                     $items = $citations->extract($result->toolResults);
 
                     if ($items !== []) {
@@ -155,6 +151,7 @@ class GenerateChatReply implements ShouldQueue
                 // owning session — was recorded when the controller opened the
                 // turn. The conversation id a fresh thread resolves rides the
                 // `done` payload instead, which IS assembled after the fold.
+                ->rememberedBy($response)
                 ->runIntoBuffer($narration->stream($this->untilCancelled($response, $buffer)), $buffer, $this->turnId);
         } catch (Throwable $exception) {
             report($exception);
@@ -213,6 +210,25 @@ class GenerateChatReply implements ShouldQueue
 
             usleep(500_000);
         }
+    }
+
+    /**
+     * The reply of a turn that streamed no answer: the text the live
+     * narration hold swallowed when the model answered and THEN called a
+     * tool, or {@see StudentAssistant::EMPTY_ANSWER} when the model wrote
+     * nothing at all. Sent as the kit's `replace` frame and stored.
+     */
+    private function answerOfSilentTurn(StreamableAgentResponse $response): string
+    {
+        $written = trim(ReplyText::of($response));
+
+        if ($written !== '') {
+            return $written;
+        }
+
+        Log::warning('Assistant turn ended without an answer', ['turn_id' => $this->turnId]);
+
+        return StudentAssistant::EMPTY_ANSWER;
     }
 
     /**
