@@ -2,14 +2,12 @@
 
 namespace App\Providers;
 
-use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\NarrationFilter;
 use App\Ai\Corpus\ArabicTextNormalizer;
 use App\Ai\KitSafetySettings;
 use App\Models\Page;
 use App\Observers\PageCorpusObserver;
 use Illuminate\Support\ServiceProvider;
-use Laravel\Ai\Contracts\ConversationStore;
 use Saad\AiKit\Safety\SafetySettings;
 
 /**
@@ -32,15 +30,6 @@ class AiServiceProvider extends ServiceProvider
         $this->app->singleton(SafetySettings::class, KitSafetySettings::class);
 
         $this->app->singleton(NarrationFilter::class);
-
-        // Overrides the kit's encrypted store (registered earlier, by the
-        // package provider) with the subclass that stores the answer without
-        // the model's between-tool narration. Same opt-out flag as the kit.
-        if ($this->app['config']->get('ai-kit.conversations.encrypt', true) === true) {
-            $this->app->singleton(ConversationStore::class, fn ($app) => new AnswerOnlyConversationStore(
-                $app['config']->get('ai.conversations.connection'),
-            ));
-        }
     }
 
     /**

@@ -44,6 +44,9 @@ class StudentAssistant implements Agent, Conversational, HasProviderOptions, Has
 {
     use Promptable, RemembersConversations;
 
+    /** What a turn that produced no text at all says instead of nothing. */
+    public const EMPTY_ANSWER = 'ما قدرت أكمل الإجابة هالمرة. جرّب تعيد صياغة سؤالك بشكل أوضح أو أقصر.';
+
     public function __construct(
         private readonly AiSettings $settings,
         private readonly ModelRegistry $models,

@@ -55,22 +55,6 @@ it('releases a long run as the answer without waiting for the end of the stream'
     expect(implode('', $released))->toBe($long.' تكملة');
 });
 
-it('keeps only the text after the last tool call when storing the answer', function () {
-    $events = [
-        delta('مسودة إجابة أولى طويلة نسبياً قبل البحث.'),
-        toolCall(),
-        delta('الإجابة النهائية.'),
-    ];
-
-    expect((new NarrationFilter)->text($events))->toBe('الإجابة النهائية.');
-});
-
-it('falls back to everything the model wrote when nothing follows the last tool call', function () {
-    $events = [delta('الإجابة كاملة.'), toolCall('date_time')];
-
-    expect((new NarrationFilter)->text($events))->toBe('الإجابة كاملة.');
-});
-
 it('passes a tool-free answer through untouched', function () {
-    expect((new NarrationFilter)->text([delta('مرحبا '), delta('بك')]))->toBe('مرحبا بك');
+    expect(streamedText([delta('مرحبا '), delta('بك')]))->toBe('مرحبا بك');
 });

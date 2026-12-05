@@ -4,11 +4,9 @@ namespace App\Services\Telegram\Handlers;
 
 use App\Ai\Agents\StudentAssistant;
 use App\Ai\Chat\AnswerLinkGuard;
-use App\Ai\Chat\AnswerOnlyConversationStore;
 use App\Ai\Chat\AttachmentContext;
 use App\Ai\Chat\CategoryContext;
 use App\Ai\Chat\ChatAttachmentTextExtractor;
-use App\Ai\Chat\NarrationFilter;
 use App\Ai\Chat\SessionOwner;
 use App\Ai\Chat\TelegramTurnContext;
 use App\Ai\Chat\TurnClock;
@@ -29,10 +27,13 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Ai\Contracts\ConversationStore;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Events\Error as ErrorEvent;
 use Saad\AiKit\Conversations\ConversationOwnership;
+use Saad\AiKit\Conversations\EncryptedConversationStore;
+use Saad\AiKit\Conversations\ReplyText;
 use Saad\AiKit\Safety\BudgetGuard;
 use Saad\AiKit\Safety\KillSwitch;
 use Telegram\Bot\Api;
@@ -521,18 +522,26 @@ class AiChatHandler extends BaseHandler
     }
 
     /**
-     * The reply a student sees: what the model wrote after its last tool call
-     * (the narration before tool calls is dropped), link-guarded, never empty.
+     * The reply a student sees: the kit's reply text (the turn's last step, so
+     * narration before tool calls is dropped), link-guarded, never empty. An
+     * empty turn's stored reply gets the same fallback, so the history the
+     * model replays matches what the member was sent.
      */
     protected function answerText(StreamableAgentResponse $response): string
     {
-        $text = $response->events->isNotEmpty()
-            ? app(NarrationFilter::class)->text($response->events)
-            : (string) $response->text;
+        $text = trim($this->linkGuard->sanitize(ReplyText::of($response)));
 
-        $text = trim($this->linkGuard->sanitize($text));
+        if ($text !== '') {
+            return $text;
+        }
 
-        return $text === '' ? AnswerOnlyConversationStore::EMPTY_ANSWER : $text;
+        $store = app(ConversationStore::class);
+
+        if ($response->assistantMessageId !== null && $store instanceof EncryptedConversationStore) {
+            $store->rewriteReply($response->assistantMessageId, StudentAssistant::EMPTY_ANSWER);
+        }
+
+        return StudentAssistant::EMPTY_ANSWER;
     }
 
     protected function isGroupChat(Message $message): bool

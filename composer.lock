@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2708bebe476b81c1916ece03c6147c64",
+    "content-hash": "a436a98696a9f148938af0e739f30702",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5494,16 +5494,16 @@
         },
         {
             "name": "saad/ai-kit",
-            "version": "v0.16.0",
+            "version": "v0.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Saad5400/ai-kit.git",
-                "reference": "0de8d6fb261e9df4d35cb73cbbcb0f28de6593a5"
+                "reference": "505333aaae72f20b3a0e93e59ecfccec4913b56a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Saad5400/ai-kit/zipball/0de8d6fb261e9df4d35cb73cbbcb0f28de6593a5",
-                "reference": "0de8d6fb261e9df4d35cb73cbbcb0f28de6593a5",
+                "url": "https://api.github.com/repos/Saad5400/ai-kit/zipball/505333aaae72f20b3a0e93e59ecfccec4913b56a",
+                "reference": "505333aaae72f20b3a0e93e59ecfccec4913b56a",
                 "shasum": ""
             },
             "require": {
@@ -5560,10 +5560,10 @@
                 "openrouter"
             ],
             "support": {
-                "source": "https://github.com/Saad5400/ai-kit/tree/v0.16.0",
+                "source": "https://github.com/Saad5400/ai-kit/tree/v0.17.0",
                 "issues": "https://github.com/Saad5400/ai-kit/issues"
             },
-            "time": "2026-12-03T09:31:10+00:00"
+            "time": "2026-12-04T09:31:01+00:00"
         },
         {
             "name": "scrivo/highlight.php",
@@ -13205,5 +13205,5 @@
         "php": "^8.4"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.9.0"
 }
