@@ -1,4 +1,4 @@
-import { mergeAttributes, Node, type CommandProps } from '@tiptap/core';
+import { mergeAttributes, Node, textblockTypeInputRule, type CommandProps } from '@tiptap/core';
 import { VueNodeViewRenderer } from '@tiptap/vue-3';
 
 import CodeBlockView from '../views/CodeBlockView.vue';
@@ -8,6 +8,7 @@ const CodeBlock = Node.create({
     group: 'block',
     content: 'text*',
     marks: '',
+    code: true,
     defining: true,
 
     addOptions() {
@@ -52,17 +53,17 @@ const CodeBlock = Node.create({
             setCodeBlock:
                 (attributes?: { language: string }) =>
                 ({ commands }: CommandProps) => {
-                    return commands.wrapIn(this.name, attributes);
+                    return commands.setNode(this.name, attributes);
                 },
             toggleCodeBlock:
                 (attributes?: { language: string }) =>
                 ({ commands }: CommandProps) => {
-                    return commands.toggleWrap(this.name, attributes);
+                    return commands.toggleNode(this.name, 'paragraph', attributes);
                 },
             unsetCodeBlock:
                 () =>
                 ({ commands }: CommandProps) => {
-                    return commands.lift(this.name);
+                    return commands.setNode('paragraph');
                 },
         };
     },
@@ -70,7 +71,61 @@ const CodeBlock = Node.create({
     addKeyboardShortcuts() {
         return {
             'Mod-Alt-c': () => this.editor.commands.toggleCodeBlock(),
+
+            /** Backspace in an empty block at the top of the document turns it back into a paragraph. */
+            Backspace: () => {
+                const { empty, $anchor } = this.editor.state.selection;
+                const isAtStart = $anchor.pos === 1;
+
+                if (!empty || $anchor.parent.type.name !== this.name) {
+                    return false;
+                }
+
+                if (isAtStart || !$anchor.parent.textContent.length) {
+                    return this.editor.commands.clearNodes();
+                }
+
+                return false;
+            },
+
+            /** Enter twice on a trailing empty line leaves the block for a new paragraph under it. */
+            Enter: ({ editor }) => {
+                const { state } = editor;
+                const { selection } = state;
+                const { $from, empty } = selection;
+
+                if (!empty || $from.parent.type !== this.type) {
+                    return false;
+                }
+
+                const isAtEnd = $from.parentOffset === $from.parent.nodeSize - 2;
+                const endsWithDoubleNewline = $from.parent.textContent.endsWith('\n\n');
+
+                if (!isAtEnd || !endsWithDoubleNewline) {
+                    return false;
+                }
+
+                return editor
+                    .chain()
+                    .command(({ tr }) => {
+                        tr.delete($from.pos - 2, $from.pos);
+
+                        return true;
+                    })
+                    .exitCode()
+                    .run();
+            },
         };
+    },
+
+    addInputRules() {
+        return [
+            textblockTypeInputRule({
+                find: /^```([a-z]+)?[\s\n]$/,
+                type: this.type,
+                getAttributes: (match) => ({ language: match[1] ?? null }),
+            }),
+        ];
     },
 
     addNodeView() {

@@ -208,13 +208,21 @@ class PageReplyComposer
 
         $html = strip_tags($html, '<b><strong><i><em><u><s><strike><del><code><pre><a><blockquote>');
 
+        $html = preg_replace_callback(
+            '/<pre\b[^>]*>\s*<code\b[^>]*>/i',
+            fn (array $match): string => preg_match('/\blanguage-([\w+#-]+)/i', $match[0], $language) === 1
+                ? '<pre><code class="language-'.$language[1].'">'
+                : '<pre><code>',
+            $html,
+        );
+
         $html = preg_replace('/<(\/?)strong>/i', '<$1b>', $html);
         $html = preg_replace('/<(\/?)em>/i', '<$1i>', $html);
         $html = preg_replace('/<(\/?)(strike|del)>/i', '<$1s>', $html);
 
         $html = preg_replace('/\n{3,}/', "\n\n", $html);
 
-        return trim($html);
+        return trim(TelegramHtml::normalizeEntities($html));
     }
 
     /**
