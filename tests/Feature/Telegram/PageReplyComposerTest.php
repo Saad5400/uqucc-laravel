@@ -132,6 +132,35 @@ it('gives a tall page\'s own quote up to the one folding the whole reply', funct
         ->and($reply->fallbackText)->toContain('تسجيل الدخول:');
 });
 
+it('writes a message\'s text with only the entities Telegram reads', function () {
+    $reply = composeReply(contentPage([
+        'quick_response_auto_extract_message' => false,
+        'quick_response_message' => '<p>if (x === &apos;أوافق&apos;) {<br>&nbsp;&nbsp;&nbsp; a &lt; b &amp;&amp; c &gt; d<br>}</p>',
+    ]));
+
+    expect($reply->text)->toEndWith("if (x === 'أوافق') {\n\u{00A0}\u{00A0}\u{00A0} a &lt; b &amp;&amp; c &gt; d\n}")
+        ->and($reply->text)->not->toContain('&apos;')
+        ->and($reply->text)->not->toContain('&nbsp;');
+});
+
+it('sends a code block the way Telegram draws one, its language on the code', function (string $stored, string $sent) {
+    $reply = composeReply(contentPage([
+        'quick_response_auto_extract_message' => false,
+        'quick_response_message' => $stored,
+    ]));
+
+    expect($reply->text)->toEndWith($sent);
+})->with([
+    'with a language' => [
+        '<pre data-language="js" class="language-js"><code>console.log(&apos;تم&apos;);</code></pre>',
+        '<pre><code class="language-js">console.log(\'تم\');</code></pre>',
+    ],
+    'without one' => [
+        '<pre><code>const a = 1;</code></pre>',
+        '<pre><code>const a = 1;</code></pre>',
+    ],
+]);
+
 it('treats an editor\'s empty paragraph as no text at all', function () {
     $reply = composeReply(contentPage([
         'quick_response_auto_extract_message' => false,

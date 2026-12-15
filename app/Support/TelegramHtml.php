@@ -44,6 +44,30 @@ final class TelegramHtml
     }
 
     /**
+     * The same markup with its text re-escaped to the few entities Telegram reads.
+     *
+     * Telegram's HTML knows only `&lt;`, `&gt;`, `&amp;`, `&quot;` and numeric
+     * entities; any other named one — the `&apos;` and `&nbsp;` an editor
+     * writes into code — reaches the reader as its literal text. So every text
+     * run is decoded and escaped again, which leaves its characters as they
+     * were and only `<`, `>` and `&` as entities. Tags pass through untouched.
+     */
+    public static function normalizeEntities(string $html): string
+    {
+        $tokens = preg_split('/(<[^>]+>)/u', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $out = '';
+
+        foreach ($tokens as $token) {
+            $out .= str_starts_with($token, '<')
+                ? $token
+                : htmlspecialchars(html_entity_decode($token, ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_NOQUOTES, 'UTF-8');
+        }
+
+        return $out;
+    }
+
+    /**
      * Cut the visible text at `$limit` characters, on a word where one is near,
      * with every open tag closed and an ellipsis where the text stopped.
      *

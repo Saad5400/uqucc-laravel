@@ -39,6 +39,6 @@ async function copyCode(node: HTMLElement) {
             <Check v-else-if="copyState === 'copied'" class="my-0 block size-3.5 text-green-500" />
             <X v-else class="my-0 block size-3.5 text-destructive" />
         </button>
-        <pre class="!my-0"><NodeViewContent as="code" /></pre>
+        <pre dir="ltr" class="!my-0 text-start"><NodeViewContent as="code" /></pre>
     </NodeViewWrapper>
 </template>
